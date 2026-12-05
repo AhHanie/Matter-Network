@@ -32,7 +32,17 @@ namespace SK_Matter_Network
                 return baseCount;
             }
 
-            return System.Math.Min(baseCount, ctrl.ParentNetwork.ControllerCanAcceptCount(item));
+            int networkCount = ctrl.ParentNetwork.ControllerCanAcceptCount(item);
+
+            // Pick Up And Haul sizes a destination with this value while planning a job. The vanilla
+            // contract (never more than this item's stack) would make the network look like it only
+            // has room for the first stack, so report the real free space during that planning.
+            if (baseCount > 0 && Patches.PuahPlanningContext.Active)
+            {
+                return networkCount;
+            }
+
+            return System.Math.Min(baseCount, networkCount);
         }
 
         internal bool TryAddExistingNetworkItem(Thing item, bool canMergeWithExistingStacks = true)
