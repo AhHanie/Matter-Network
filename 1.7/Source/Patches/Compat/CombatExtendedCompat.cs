@@ -49,40 +49,8 @@ namespace SK_Matter_Network.Patches
             if (thingReq.singleDef != null || thingReq.group == ThingRequestGroup.Undefined)
                 return;
 
-            NetworksMapComponent mapComp = map.GetComponent<NetworksMapComponent>();
-            if (mapComp.Networks.Count == 0)
-                return;
-
-            float maxDistSq = maxDistance * maxDistance;
-            float currentBestDistSq = (result != null)
-                ? Patch_GenClosest.GetThingDistanceSquared(root, map, peMode, traverseParams, result)
-                : float.MaxValue;
-            Thing bestThing = null;
-            float bestDistSq = float.MaxValue;
-
-            foreach (DataNetwork network in mapComp.ExtractionEnabledNetworks)
-            {
-                float ifaceDistSq = Patch_GenClosest.GetClosestReachableInterfaceDistanceSquared(
-                    root, map, peMode, traverseParams, network);
-                if (ifaceDistSq >= maxDistSq)
-                    continue;
-
-                foreach (Thing item in network.StoredItems)
-                {
-                    if (!thingReq.Accepts(item))
-                        continue;
-                    if (validator != null && !validator(item))
-                        continue;
-                    if (ifaceDistSq < bestDistSq)
-                    {
-                        bestThing = item;
-                        bestDistSq = ifaceDistSq;
-                    }
-                }
-            }
-
-            if (bestThing != null && (result == null || bestDistSq < currentBestDistSq))
-                result = bestThing;
+            result = Patch_GenClosest.FindBetterNetworkThingForGroupSearch(
+                root, map, thingReq, peMode, traverseParams, maxDistance, validator, result);
         }
 
         // Prefix: flag generic-slot FindPickup calls so ClosestThingReachable includes network items.

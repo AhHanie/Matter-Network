@@ -330,6 +330,88 @@ namespace SK_Matter_Network.Patches
             }
         }
 
+        // Group-search entry point for infixes on specific vanilla finders (see Patch_JobDriver_ManTurret).
+        // Only player-faction pawns may use the network, so hostile/neutral pawns keep vanilla behaviour.
+        internal static Thing FindBetterNetworkThingForGroupSearch(
+            Pawn pawn,
+            IntVec3 root,
+            Map map,
+            ThingRequest thingReq,
+            PathEndMode peMode,
+            TraverseParms traverseParams,
+            float maxDistance,
+            Predicate<Thing> validator,
+            Thing current)
+        {
+            if (pawn == null || pawn.Faction != Faction.OfPlayer)
+            {
+                return current;
+            }
+
+            return FindBetterNetworkThingForGroupSearch(root, map, thingReq, peMode, traverseParams, maxDistance, validator, current);
+        }
+
+        // Returns the nearest acceptable network-stored thing for a group request when it beats `current`
+        // (distance to the nearest reachable interface vs. the real distance), otherwise `current`.
+        internal static Thing FindBetterNetworkThingForGroupSearch(
+            IntVec3 root,
+            Map map,
+            ThingRequest thingReq,
+            PathEndMode peMode,
+            TraverseParms traverseParams,
+            float maxDistance,
+            Predicate<Thing> validator,
+            Thing current)
+        {
+            NetworksMapComponent mapComp = map.GetComponent<NetworksMapComponent>();
+            if (mapComp.Networks.Count == 0)
+            {
+                return current;
+            }
+
+            float maxDistanceSquared = maxDistance * maxDistance;
+            float currentBestDistSquared = (current != null)
+                ? GetThingDistanceSquared(root, map, peMode, traverseParams, current)
+                : float.MaxValue;
+            Thing bestThing = null;
+            float bestDistSquared = float.MaxValue;
+
+            foreach (DataNetwork network in mapComp.ExtractionEnabledNetworks)
+            {
+                float interfaceDistSquared = GetClosestReachableInterfaceDistanceSquared(root, map, peMode, traverseParams, network);
+                if (interfaceDistSquared >= maxDistanceSquared)
+                {
+                    continue;
+                }
+
+                foreach (Thing item in network.StoredItems)
+                {
+                    if (!thingReq.Accepts(item))
+                    {
+                        continue;
+                    }
+
+                    if (validator != null && !validator(item))
+                    {
+                        continue;
+                    }
+
+                    if (interfaceDistSquared < bestDistSquared)
+                    {
+                        bestThing = item;
+                        bestDistSquared = interfaceDistSquared;
+                    }
+                }
+            }
+
+            if (bestThing != null && (current == null || bestDistSquared < currentBestDistSquared))
+            {
+                return bestThing;
+            }
+
+            return current;
+        }
+
         private static Map TryGetMapFromSearchSet(IEnumerable searchSet)
         {
             if (searchSet == null)
