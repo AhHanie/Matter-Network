@@ -20,7 +20,8 @@ namespace SK_Matter_Network.Patches
                 __result.initAction = delegate
                 {
                     Pawn actor = originalToil.actor;
-                    LocalTargetInfo dest = actor.jobs.curJob.GetTarget(ind);
+                    Job job = actor.jobs.curJob;
+                    LocalTargetInfo dest = job.GetTarget(ind);
                     Thing thing = dest.Thing;
 
                     if (thing == null || actor.Map == null)
@@ -53,21 +54,30 @@ namespace SK_Matter_Network.Patches
                     // runs, right before we rely on it, regardless of how it got clobbered.
                     originalToil.defaultCompleteMode = ToilCompleteMode.PatherArrival;
 
-                    NetworkBuildingNetworkInterface closestInterface = FindClosestReachableInterface(actor, network);
+                    bool corpsePickup = job.def == JobDefOf.HaulToContainer && ind == TargetIndex.A && thing is Corpse;
+                    NetworkBuildingNetworkInterface closestInterface = FindClosestReachableInterface(
+                        actor, network, requireAllowedPickupCell: corpsePickup);
 
                     if (closestInterface != null)
                     {
-                        Logger.Message($"Redirecting {actor.LabelShort} to network interface at {closestInterface.Position} to retrieve {thing.LabelShort}");
-                        PathEndMode interfacePeMode = peMode == PathEndMode.InteractionCell ? PathEndMode.OnCell : peMode;
+                        IntVec3 pickupCell = closestInterface.InteractionCell;
+                        if (corpsePickup && !CanReachCorpseDestination(actor, job, pickupCell))
+                        {
+                            actor.jobs.EndCurrentJob(JobCondition.Incompletable);
+                            return;
+                        }
 
-                        if (actor.Position == closestInterface.InteractionCell)
+                        Logger.Message($"Redirecting {actor.LabelShort} to network interface at {closestInterface.Position} to retrieve {thing.LabelShort}");
+                        PathEndMode interfacePeMode = corpsePickup || peMode == PathEndMode.InteractionCell ? PathEndMode.OnCell : peMode;
+
+                        if (actor.Position == pickupCell)
                         {
                             actor.pather.StopDead();
                             actor.jobs.curDriver.ReadyForNextToil();
                         }
                         else
                         {
-                            actor.pather.StartPath(closestInterface.InteractionCell, interfacePeMode);
+                            actor.pather.StartPath(pickupCell, interfacePeMode);
                         }
                     }
                     else
@@ -80,7 +90,19 @@ namespace SK_Matter_Network.Patches
 
             public static NetworkBuildingNetworkInterface FindClosestReachableInterface(Pawn pawn, DataNetwork network)
             {
-                if (!network.IsOperational)
+                return FindClosestReachableInterface(pawn, network, requireAllowedPickupCell: false);
+            }
+
+            internal static bool CanReachCorpseDestination(Pawn pawn, Job job, IntVec3 pickupCell)
+            {
+                return job.GetTarget(TargetIndex.B).Thing is not Building_Grave grave ||
+                    pawn.Map.reachability.CanReach(pickupCell, grave, PathEndMode.ClosestTouch, TraverseParms.For(pawn));
+            }
+
+            internal static NetworkBuildingNetworkInterface FindClosestReachableInterface(
+                Pawn pawn, DataNetwork network, bool requireAllowedPickupCell)
+            {
+                if (requireAllowedPickupCell ? !network.CanExtractItems : !network.IsOperational)
                 {
                     return null;
                 }
@@ -91,9 +113,21 @@ namespace SK_Matter_Network.Patches
 
                 foreach (NetworkBuildingNetworkInterface interf in interfaces)
                 {
-                    if (pawn.CanReach(interf.InteractionCell, PathEndMode.OnCell, Danger.Deadly))
+                    if (requireAllowedPickupCell && (!interf.Spawned || interf.Map != pawn.Map))
                     {
-                        float distSquared = (pawn.Position - interf.InteractionCell).LengthHorizontalSquared;
+                        continue;
+                    }
+
+                    IntVec3 interactionCell = interf.InteractionCell;
+                    if (requireAllowedPickupCell &&
+                        (!interactionCell.InBounds(pawn.Map) || !interactionCell.InAllowedArea(pawn)))
+                    {
+                        continue;
+                    }
+
+                    if (pawn.CanReach(interactionCell, PathEndMode.OnCell, Danger.Deadly))
+                    {
+                        float distSquared = (pawn.Position - interactionCell).LengthHorizontalSquared;
                         if (distSquared < closestDistSquared)
                         {
                             closestDistSquared = distSquared;

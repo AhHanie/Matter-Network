@@ -19,7 +19,7 @@ namespace SK_Matter_Network.Patches
                     return true;
                 }
 
-                if (!network.CanExtractItems)
+                if (!network.CanExtractItems || !CanPickUpCorpseForContainer(pawn, haulThing, network))
                 {
                     pawn.jobs.EndCurrentJob(JobCondition.Incompletable);
                     __result = true;
@@ -42,6 +42,21 @@ namespace SK_Matter_Network.Patches
 
                 __result = false;
                 return false;
+            }
+
+            private static bool CanPickUpCorpseForContainer(Pawn pawn, Thing haulThing, DataNetwork network)
+            {
+                Job job = pawn.CurJob;
+                if (haulThing is not Corpse || job.def != JobDefOf.HaulToContainer || job.GetTarget(TargetIndex.A).Thing != haulThing)
+                {
+                    return true;
+                }
+
+                // The interface or the route to the grave may have changed while the pawn was walking.
+                NetworkBuildingNetworkInterface pickup = Patch_Toils_Goto.GotoThing.FindClosestReachableInterface(
+                    pawn, network, requireAllowedPickupCell: true);
+                return pickup != null && pawn.Position == pickup.InteractionCell &&
+                    Patch_Toils_Goto.GotoThing.CanReachCorpseDestination(pawn, job, pawn.Position);
             }
         }
 
