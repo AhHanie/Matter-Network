@@ -21,6 +21,7 @@ namespace SK_Matter_Network
             ModSettings.ApplyNetworkBuildingPowerUsageOverrides();
             Harmony harmony = new Harmony("rimworld.sk.matternetwork");
             harmony.PatchAll();
+            PickupAndHaulCompat.Install(harmony);
             RimMarketCompat.Install(harmony);
         }
 
